@@ -123,7 +123,7 @@
 
   <section>
     <h2>월차 신청</h2>
-    <p class="note" id="windowNote">※ 신청기간: 매월 25일 ~ 다음 달 4일. 기간 밖에는 사장에게 요청하면 사장이 대신 등록합니다.</p>
+    <p class="note" id="windowNote">※ 사용일 7일 전까지 신청하세요. 급한 경우 사장에게 요청하면 사장이 대신 등록합니다.</p>
     <form id="useForm">
       <label id="requesterLabel">신청자 <input id="requester" disabled></label>
       <label class="bossOnly">대상 직원 (사장 대신 등록) <select name="emp" class="empSelect"></select></label>
@@ -199,8 +199,8 @@ let currentUser = null;
 const normPhone = s => String(s ?? '').replace(/\D/g, '');
 const isBossEmp = e => e?.dept === '사장';
 const isBoss = () => isBossEmp(db.emps.find(e => e.id === currentUser));
-// 신청기간: 매월 25일 ~ 다음 달 4일 (서버에서도 같은 규칙으로 막음)
-const inWindow = (d = todayUTC().getUTCDate()) => d >= 25 || d <= 4;
+// 직원은 사용일 7일 전까지만 신청 (서버에서도 같은 규칙으로 막음)
+const minDate = () => ymd(new Date(todayUTC().getTime() + 7 * 864e5));
 const STATUS = { pending: '신청중', approved: '승인', rejected: '반려' };
 
 async function rpc(fn, args) {
@@ -319,7 +319,7 @@ function render() {
   document.getElementById('who').textContent = me ? `${me.name}${me.dept ? " " + me.dept : ""}님` : setup ? '처음 설정: 사장부터 등록하세요' : '';
   document.getElementById('pinBtn').hidden = document.getElementById('logoutBtn').hidden = !me;
   document.getElementById('requesterLabel').hidden = isBoss();
-  document.getElementById('windowNote').innerHTML = '※ 신청기간: 매월 25일 ~ 다음 달 4일' + (isBoss() ? '. 사장은 기간과 상관없이 직원 대신 등록할 수 있고 바로 승인됩니다.' : inWindow() ? ' — <b>지금 신청할 수 있습니다.</b>' : ' — <b class=low>지금은 신청기간이 아닙니다.</b> 급한 경우 사장에게 요청하세요.');
+  document.getElementById('windowNote').innerHTML = isBoss() ? '※ 사장은 날짜와 상관없이 직원 대신 등록할 수 있고 바로 승인됩니다.' : `※ 사용일 7일 전까지 신청하세요. 지금은 <b>${minDate()}</b>부터 신청할 수 있습니다. 급한 경우 사장에게 요청하세요.`;
   document.getElementById('requester').value = me ? `${me.name} ${me.dept || ""}` : '';
 
   document.getElementById('statusBody').innerHTML = rows.map(({ e, en, used, pending, left }) => `
@@ -417,11 +417,10 @@ document.getElementById('useForm').onsubmit = async ev => {
   ev.preventDefault();
   const f = new FormData(ev.target);
   if (!currentUser) return alert('먼저 로그인하세요.');
-  // 사장은 기간과 상관없이 고른 직원 대신 등록(바로 승인), 직원은 신청기간에만
+  // 사장은 날짜와 상관없이 고른 직원 대신 등록(바로 승인), 직원은 7일 전까지만
   const emp = db.emps.find(e => e.id === (isBoss() ? f.get('emp') : currentUser));
   if (!emp) return alert('직원을 고르세요.');
-  if (!isBoss() && !inWindow()) return alert('신청기간(매월 25일 ~ 다음 달 4일)이 아닙니다.\n급한 경우 사장에게 요청하면 사장이 대신 등록합니다.');
-  if (!isBoss() && f.get('date') < ymd(todayUTC())) return alert('오늘 이후 날짜만 신청할 수 있습니다.');
+  if (!isBoss() && f.get('date') < minDate()) return alert(`사용일 7일 전까지 신청해야 합니다. (${minDate()}부터 가능)\n급한 경우 사장에게 요청하면 사장이 대신 등록합니다.`);
   if (f.get('date') < START_DATE) return alert('월차 신청은 2026년 12월 22일 이후 날짜만 가능합니다.');
   const kind = f.get('kind');
   const req = { emp: emp.id, date: f.get('date'), kind, memo: f.get('memo').trim() };
