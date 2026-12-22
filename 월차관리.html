@@ -57,6 +57,13 @@
       <button>로그인</button>
     </form>
     <p class="note">※ 처음 비밀번호는 핸드폰번호 뒤 4자리입니다. 로그인 후 '비밀번호 변경'에서 바꾸세요. 잊어버리면 사장에게 초기화를 요청하세요.</p>
+    <h2 style="margin-top:20px">처음이신가요? 회원가입</h2>
+    <form id="signupForm">
+      <label>이름 <input name="name" required></label>
+      <label>핸드폰번호 <input name="phone" type="tel" inputmode="numeric" placeholder="01012345678" required></label>
+      <button>가입하기</button>
+    </form>
+    <p class="note">※ 이름과 핸드폰번호만 입력하면 바로 가입·승인되어 직원으로 등록됩니다. 직급은 사장이 지정합니다.</p>
   </section>
 
   <section id="pinSection" hidden>
@@ -258,22 +265,22 @@ function render() {
   document.body.classList.toggle('boss', isBoss() || setup);
   document.getElementById('loginSection').hidden = setup || !!me;
   document.getElementById('app').hidden = !setup && !me;
-  document.getElementById('who').textContent = me ? `${me.name} ${me.dept}님` : setup ? '처음 설정: 사장부터 등록하세요' : '';
+  document.getElementById('who').textContent = me ? `${me.name}${me.dept ? " " + me.dept : ""}님` : setup ? '처음 설정: 사장부터 등록하세요' : '';
   document.getElementById('pinBtn').hidden = document.getElementById('logoutBtn').hidden = !me;
-  document.getElementById('requester').value = me ? `${me.name} ${me.dept}` : '';
+  document.getElementById('requester').value = me ? `${me.name} ${me.dept || ""}` : '';
 
   document.getElementById('statusBody').innerHTML = rows.map(({ e, en, used, pending, left }) => `
-    <tr><td>${esc(e.name)}</td><td>${esc(e.dept)}</td><td>${en.type}</td>
+    <tr><td>${esc(e.name)}</td><td>${esc(e.dept) || "<span class=st-pending>미정</span>"}</td><td>${en.type}</td>
     <td>${ymd(en.from)} ~ ${ymd(new Date(en.to - 864e5))}</td>
     <td class="num">${en.absCount}</td>
     <td class="num">${fmt(en.granted)}</td><td class="num">${fmt(used)}</td>
     <td class="num ${pending ? 'st-pending' : ''}">${fmt(pending)}</td>
     <td class="num ${left <= 0 ? 'low' : ''}">${fmt(left)}</td>
-    <td class="bossOnly" style="white-space:nowrap"><button class="del" onclick="resetPin('${e.id}')">비번 초기화</button>
+    <td class="bossOnly" style="white-space:nowrap"><button class="del" onclick="setDept('${e.id}')">직급</button> <button class="del" onclick="resetPin('${e.id}')">비번 초기화</button>
       <button class="del" onclick="delEmp('${e.id}')">삭제</button></td></tr>`).join('')
     || '<tr><td colspan="10">등록된 직원이 없습니다.</td></tr>';
 
-  const opts = db.emps.map(e => `<option value="${e.id}">${esc(e.name)} (${esc(e.dept)})</option>`).join('');
+  const opts = db.emps.map(e => `<option value="${e.id}">${esc(e.name)}${e.dept ? ` (${esc(e.dept)})` : ""}</option>`).join('');
   document.querySelectorAll('.empSelect').forEach(s => s.innerHTML = opts);
   document.getElementById('spouseSelect').innerHTML = '<option value="">없음</option>' + opts;
 
@@ -448,6 +455,28 @@ document.getElementById('pinForm').onsubmit = ev => {
   ev.target.reset(); document.getElementById('pinSection').hidden = true;
   alert('비밀번호가 변경되었습니다.');
 };
+// 회원가입: 이름+번호만으로 즉시 승인·직원 등록. 직급은 비워 두고 사장이 지정(가입으로 사장 권한을 얻지 못하게).
+document.getElementById('signupForm').onsubmit = ev => {
+  ev.preventDefault();
+  const f = new FormData(ev.target);
+  const name = f.get('name').trim(), phone = normPhone(f.get('phone'));
+  if (!name) return alert('이름을 입력하세요.');
+  if (!/^01\d{8,9}$/.test(phone)) return alert('핸드폰번호를 숫자로 정확히 입력하세요. (예: 01012345678)');
+  if (db.emps.some(e => e.phone === phone)) return alert('이미 가입된 핸드폰번호입니다. 위에서 로그인하세요.');
+  const emp = { id: uid(), name, dept: '', phone, pin: phone.slice(-4) };
+  db.emps.push(emp); save();
+  currentUser = emp.id; sessionStorage.setItem(SESSION_KEY, emp.id);
+  ev.target.reset(); render();
+  alert(`${name}님, 가입이 승인되었습니다.\n처음 비밀번호는 핸드폰번호 뒤 4자리(${emp.pin})입니다. '비밀번호 변경'에서 바꿔 주세요.`);
+};
+function setDept(id) {
+  if (!isBoss()) return;
+  const e = db.emps.find(x => x.id === id);
+  const dept = prompt(`${e.name}의 직급을 입력하세요. (예: 사원, 대리, 과장, 차장, 팀장, 이사)`, e.dept || '');
+  if (dept === null) return;
+  if (dept.trim() === '사장' && !confirm(`${e.name}에게 사장(승인) 권한이 생깁니다. 계속할까요?`)) return;
+  e.dept = dept.trim(); save(); render();
+}
 function resetPin(id) {
   if (!isBoss()) return;
   const e = db.emps.find(x => x.id === id);
